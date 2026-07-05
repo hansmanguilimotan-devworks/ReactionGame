@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Reaction Time Game</title>
+  <style>
+    /* ─── Reset & Base ─────────────────────────────────────────── */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --bg-neutral: #0f1419;
+      --bg-waiting: #1a2332;
+      --bg-ready: #0d3d2e;
+      --bg-error: #2d1219;
+      --bg-finished: #12141a;
+
+      --accent: #2dd4bf;
+      --accent-glow: rgba(45, 212, 191, 0.45);
+      --accent-ready: #10b981;
+      --accent-ready-glow: rgba(16, 185, 129, 0.55);
+      --accent-error: #ef4444;
+      --accent-error-glow: rgba(239, 68, 68, 0.4);
+      --accent-gold: #fbbf24;
+
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --card-bg: rgba(30, 41, 59, 0.7);
+      --card-border: rgba(148, 163, 184, 0.12);
+      --shadow-lg: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      --shadow-glow: 0 0 40px var(--accent-glow);
+
+      --font: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --transition-bg: background-color 0.35s ease;
+      --transition-fast: 0.2s ease;
+    }
+
+    html {
+      touch-action: manipulation;
+    }
+
+    body {
+      font-family: var(--font);
+      background-color: var(--bg-neutral);
+      color: var(--text-primary);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      transition: var(--transition-bg);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* State-driven background colors */
+    body[data-state="waiting"]  { background-color: var(--bg-waiting); }
+    body[data-state="ready"]    { background-color: var(--bg-ready); }
+    body[data-state="tooEarly"] { background-color: var(--bg-error); }
+    body[data-state="finished"] { background-color: var(--bg-finished); }
+
+    /* ─── Layout Shell ─────────────────────────────────────────── */
+    .app {
+      width: 100%;
+      max-width: 42rem;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ─── Typography ───────────────────────────────────────────── */
+    h1 {
+      font-size: clamp(1.75rem, 5vw, 2.5rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      text-align: center;
+      background: linear-gradient(135deg, var(--text-primary) 0%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .subtitle {
+      font-size: clamp(0.9rem, 2.5vw, 1.05rem);
+      color: var(--text-secondary);
+      text-align: center;
+      line-height: 1.5;
+      max-width: 28rem;
+    }
+
+    /* ─── High Score Badge ─────────────────────────────────────── */
+    .high-score {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.75rem 1.25rem;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 999px;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      box-shadow: var(--shadow-lg);
+      transition: opacity var(--transition-fast), transform var(--transition-fast);
+    }
+
+    .high-score.hidden {
+      opacity: 0;
+      transform: translateY(-0.5rem);
+      pointer-events: none;
+      position: absolute;
+    }
+
+    .high-score__value {
+      font-weight: 700;
+      color: var(--accent-gold);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ─── Round Indicator ──────────────────────────────────────── */
+    .round-indicator {
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      transition: opacity var(--transition-fast);
+    }
+
+    .round-indicator.hidden { opacity: 0; }
+
+    /* ─── Game Area (full-screen click zone during play) ───────── */
+    .game-area {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.25rem;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    .game-area.hidden {
+      opacity: 0;
+      transform: scale(0.96);
+      pointer-events: none;
+      position: absolute;
+      visibility: hidden;
+    }
+
+    /* ─── Status Message ───────────────────────────────────────── */
+    .status {
+      font-size: clamp(1rem, 3vw, 1.2rem);
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-align: center;
+      min-height: 1.5em;
+      transition: color var(--transition-fast);
+    }
+
+    body[data-state="ready"] .status {
+      color: var(--accent-ready);
+      font-weight: 600;
+    }
+
+    body[data-state="tooEarly"] .status {
+      color: var(--accent-error);
+      font-weight: 600;
+    }
+
+    /* ─── Buttons ──────────────────────────────────────────────── */
+    .btn {
+      appearance: none;
+      border: none;
+      outline: none;
+      cursor: pointer;
+      font-family: var(--font);
+      font-weight: 600;
+      font-size: 1rem;
+      padding: 1rem 2.5rem;
+      border-radius: 0.875rem;
+      transition: transform var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+      touch-action: manipulation;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn--primary {
+      background: linear-gradient(135deg, var(--accent) 0%, #14b8a6 100%);
+      color: #0f1419;
+      box-shadow: 0 4px 20px var(--accent-glow), var(--shadow-lg);
+    }
+
+    .btn--primary:hover {
+      box-shadow: 0 6px 30px var(--accent-glow), var(--shadow-lg);
+      transform: translateY(-1px);
+    }
+
+    .btn--primary:active {
+      transform: scale(0.97) translateY(0);
+    }
+
+    .btn--secondary {
+      background: var(--card-bg);
+      color: var(--text-primary);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .btn--secondary:hover {
+      border-color: rgba(148, 163, 184, 0.25);
+    }
+
+    /* ─── Reaction Target ──────────────────────────────────────── */
+    .target-zone {
+      width: 100%;
+      min-height: clamp(14rem, 40vh, 22rem);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .target {
+      width: clamp(10rem, 55vw, 16rem);
+      height: clamp(10rem, 55vw, 16rem);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 0.5rem;
+      cursor: pointer;
+      touch-action: manipulation;
+      opacity: 0;
+      transform: scale(0.5);
+      pointer-events: none;
+      transition: opacity 0.15s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+      background: radial-gradient(circle at 35% 30%, #34d399 0%, var(--accent-ready) 45%, #059669 100%);
+      box-shadow:
+        0 0 0 4px rgba(16, 185, 129, 0.2),
+        0 0 60px var(--accent-ready-glow),
+        0 20px 40px rgba(0, 0, 0, 0.4);
+      animation: pulse-ready 1.2s ease-in-out infinite;
+    }
+
+    .target.visible {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+    }
+
+    .target__label {
+      font-size: clamp(1.1rem, 4vw, 1.5rem);
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #ecfdf5;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    .target__hint {
+      font-size: 0.8rem;
+      color: rgba(236, 253, 245, 0.75);
+      font-weight: 500;
+    }
+
+    @keyframes pulse-ready {
+      0%, 100% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2), 0 0 60px var(--accent-ready-glow), 0 20px 40px rgba(0, 0, 0, 0.4); }
+      50%       { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.35), 0 0 80px var(--accent-ready-glow), 0 20px 40px rgba(0, 0, 0, 0.4); }
+    }
+
+    /* Waiting overlay — invisible full-area tap catcher */
+    .wait-catcher {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      cursor: default;
+      display: none;
+    }
+
+    .wait-catcher.active {
+      display: block;
+    }
+
+    /* ─── Round Flash (brief result between rounds) ────────────── */
+    .round-flash {
+      font-size: clamp(2rem, 8vw, 3.5rem);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      text-shadow: 0 0 30px var(--accent-glow);
+      opacity: 0;
+      transform: scale(0.8);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      min-height: 1.2em;
+    }
+
+    .round-flash.show {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* ─── Results Dashboard ────────────────────────────────────── */
+    .results {
+      width: 100%;
+      opacity: 0;
+      transform: translateY(1rem);
+      pointer-events: none;
+      position: absolute;
+      visibility: hidden;
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    .results.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+      position: relative;
+      visibility: visible;
+    }
+
+    .results-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 1.25rem;
+      padding: clamp(1.5rem, 4vw, 2rem);
+      box-shadow: var(--shadow-lg), var(--shadow-glow);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .results-card h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 1.5rem;
+      text-align: center;
+      -webkit-text-fill-color: var(--text-primary);
+      background: none;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .stat-box {
+      background: rgba(15, 20, 25, 0.5);
+      border: 1px solid var(--card-border);
+      border-radius: 0.75rem;
+      padding: 1rem;
+      text-align: center;
+    }
+
+    .stat-box--wide {
+      grid-column: 1 / -1;
+    }
+
+    .stat-box__label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 0.35rem;
+    }
+
+    .stat-box__value {
+      font-size: clamp(1.5rem, 5vw, 2rem);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+    }
+
+    .stat-box__value--gold {
+      color: var(--accent-gold);
+    }
+
+    .rounds-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .rounds-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.65rem 1rem;
+      background: rgba(15, 20, 25, 0.4);
+      border: 1px solid var(--card-border);
+      border-radius: 0.5rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rounds-list li span:first-child {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+    }
+
+    .rounds-list li span:last-child {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .rounds-list li.best-round span:last-child {
+      color: var(--accent-gold);
+    }
+
+    .results-actions {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    /* ─── Penalty Screen ───────────────────────────────────────── */
+    .penalty {
+      text-align: center;
+      padding: 1rem;
+      opacity: 0;
+      transform: scale(0.9);
+      pointer-events: none;
+      position: absolute;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    .penalty.visible {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+      position: relative;
+    }
+
+    .penalty__icon {
+      font-size: 3rem;
+      margin-bottom: 0.75rem;
+      filter: drop-shadow(0 0 20px var(--accent-error-glow));
+    }
+
+    .penalty__title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--accent-error);
+      margin-bottom: 0.5rem;
+    }
+
+    .penalty__message {
+      color: var(--text-secondary);
+      margin-bottom: 1.5rem;
+      line-height: 1.5;
+    }
+
+    /* ─── Landing Screen ───────────────────────────────────────── */
+    .landing {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    .landing.hidden {
+      opacity: 0;
+      transform: scale(0.96);
+      pointer-events: none;
+      position: absolute;
+      visibility: hidden;
+    }
+
+    /* ─── Responsive tweaks ────────────────────────────────────── */
+    @media (max-width: 480px) {
+      .app { padding: 1rem; }
+      .btn { padding: 1.1rem 2rem; min-height: 3rem; }
+    }
+  </style>
+</head>
+<body data-state="landing">
+
+  <!-- Full-screen tap catcher for false-start detection during waiting -->
+  <div class="wait-catcher" id="waitCatcher" aria-hidden="true"></div>
+
+  <main class="app">
+
+    <!-- ── Landing Screen ─────────────────────────────────────── -->
+    <section class="landing" id="landing">
+      <h1>Reaction Time</h1>
+      <p class="subtitle">Test your reflexes. Wait for the signal, then tap as fast as you can. Complete 5 rounds to see your stats.</p>
+
+      <div class="high-score" id="highScoreBadge">
+        <span>🏆 High Score to Beat:</span>
+        <span class="high-score__value" id="highScoreValue">—</span>
+      </div>
+
+      <button class="btn btn--primary" id="startBtn" type="button">Start Game</button>
+    </section>
+
+    <!-- ── Active Game Area ───────────────────────────────────── -->
+    <section class="game-area hidden" id="gameArea" aria-live="polite">
+      <p class="round-indicator hidden" id="roundIndicator">Round 1 of 5</p>
+      <p class="status" id="status">Get ready…</p>
+
+      <div class="target-zone" id="targetZone">
+        <div class="target" id="target" role="button" tabindex="-1" aria-label="Click now!">
+          <span class="target__label">Click!</span>
+          <span class="target__hint">Tap now</span>
+        </div>
+      </div>
+
+      <p class="round-flash" id="roundFlash" aria-hidden="true"></p>
+    </section>
+
+    <!-- ── Too Early Penalty ──────────────────────────────────── -->
+    <section class="penalty" id="penalty">
+      <div class="penalty__icon" aria-hidden="true">⚠️</div>
+      <h2 class="penalty__title">Too Early!</h2>
+      <p class="penalty__message">Wait for the signal.<br>Don't click until the target appears.</p>
+      <button class="btn btn--secondary" id="retryBtn" type="button">Try Again</button>
+    </section>
+
+    <!-- ── Results Dashboard ──────────────────────────────────── -->
+    <section class="results" id="results">
+      <div class="results-card">
+        <h2>Session Complete</h2>
+
+        <ul class="rounds-list" id="roundsList"></ul>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-box__label">Average</div>
+            <div class="stat-box__value" id="avgTime">—</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-box__label">Best (Session)</div>
+            <div class="stat-box__value stat-box__value--gold" id="sessionBest">—</div>
+          </div>
+          <div class="stat-box stat-box--wide">
+            <div class="stat-box__label">All-Time Best</div>
+            <div class="stat-box__value stat-box__value--gold" id="allTimeBest">—</div>
+          </div>
+        </div>
+
+        <div class="results-actions">
+          <button class="btn btn--primary" id="playAgainBtn" type="button">Play Again</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /* ═══════════════════════════════════════════════════════════════
+       REACTION TIME GAME — State Machine
+       ═══════════════════════════════════════════════════════════════
+
+       States:
+         landing   → Initial screen with Start button & high score
+         waiting   → Random delay (1–5 s); early clicks = false start
+         ready     → Target visible; high-res timer running
+         tooEarly  → Penalty screen; round invalidated, must retry
+         roundEnd  → Brief flash of round time before next round
+         finished  → Stats dashboard after 5 valid rounds
+
+       Transitions:
+         landing  → waiting     : user clicks "Start Game"
+         waiting  → ready       : delay timer fires
+         waiting  → tooEarly    : user clicks/taps before delay ends
+         ready    → roundEnd    : user clicks target (valid reaction)
+         roundEnd → waiting     : auto-advance if rounds < 5
+         roundEnd → finished    : after 5th valid round
+         tooEarly → waiting     : user clicks "Try Again"
+         finished → landing     : user clicks "Play Again" (resets session)
+    ═══════════════════════════════════════════════════════════════ */
+
+    // ─── Constants ──────────────────────────────────────────────
+    const TOTAL_ROUNDS = 5;
+    const DELAY_MIN_MS = 1000;
+    const DELAY_MAX_MS = 5000;
+    const ROUND_FLASH_MS = 900;
+    const STORAGE_KEY = 'reactionGame_bestTime';
+
+    // ─── DOM References ─────────────────────────────────────────
+    const body            = document.body;
+    const landing         = document.getElementById('landing');
+    const gameArea        = document.getElementById('gameArea');
+    const results         = document.getElementById('results');
+    const penalty         = document.getElementById('penalty');
+    const waitCatcher     = document.getElementById('waitCatcher');
+    const startBtn        = document.getElementById('startBtn');
+    const retryBtn        = document.getElementById('retryBtn');
+    const playAgainBtn    = document.getElementById('playAgainBtn');
+    const target          = document.getElementById('target');
+    const targetZone      = document.getElementById('targetZone');
+    const status          = document.getElementById('status');
+    const roundIndicator  = document.getElementById('roundIndicator');
+    const roundFlash      = document.getElementById('roundFlash');
+    const highScoreBadge  = document.getElementById('highScoreBadge');
+    const highScoreValue  = document.getElementById('highScoreValue');
+    const roundsList      = document.getElementById('roundsList');
+    const avgTimeEl       = document.getElementById('avgTime');
+    const sessionBestEl   = document.getElementById('sessionBest');
+    const allTimeBestEl   = document.getElementById('allTimeBest');
+
+    // ─── Game State ─────────────────────────────────────────────
+    let currentState = 'landing';
+    let currentRound = 0;          // 0-indexed; increments after each VALID round
+    let roundTimes = [];           // ms values for completed valid rounds
+    let delayTimerId = null;
+    let flashTimerId = null;
+    let signalTimestamp = 0;       // performance.now() when target appears
+    let roundLocked = false;       // prevents double-registration of clicks
+
+    // ─── Utility: High-Resolution Timer ─────────────────────────
+    const now = () => performance.now();
+
+    const randomDelay = () =>
+      Math.floor(Math.random() * (DELAY_MAX_MS - DELAY_MIN_MS + 1)) + DELAY_MIN_MS;
+
+    const formatMs = (ms) => `${Math.round(ms)} ms`;
+
+    // ─── Persistence ────────────────────────────────────────────
+    function getAllTimeBest() {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored === null) return null;
+      const parsed = parseFloat(stored);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    function saveAllTimeBest(ms) {
+      const current = getAllTimeBest();
+      if (current === null || ms < current) {
+        localStorage.setItem(STORAGE_KEY, String(ms));
+        return ms;
+      }
+      return current;
+    }
+
+    function displayHighScore() {
+      const best = getAllTimeBest();
+      if (best !== null) {
+        highScoreValue.textContent = formatMs(best);
+        highScoreBadge.classList.remove('hidden');
+      } else {
+        highScoreBadge.classList.add('hidden');
+      }
+    }
+
+    // ─── State Machine Core ───────────────────────────────────────
+    function setState(newState) {
+      currentState = newState;
+      body.dataset.state = newState === 'roundEnd' ? 'waiting' : newState;
+    }
+
+    function clearTimers() {
+      if (delayTimerId !== null) {
+        clearTimeout(delayTimerId);
+        delayTimerId = null;
+      }
+      if (flashTimerId !== null) {
+        clearTimeout(flashTimerId);
+        flashTimerId = null;
+      }
+    }
+
+    function unlockRound() {
+      roundLocked = false;
+    }
+
+    function lockRound() {
+      roundLocked = true;
+    }
+
+    // ─── UI Helpers ─────────────────────────────────────────────
+    function showLanding() {
+      landing.classList.remove('hidden');
+      gameArea.classList.add('hidden');
+      results.classList.remove('visible');
+      penalty.classList.remove('visible');
+      waitCatcher.classList.remove('active');
+      target.classList.remove('visible');
+      roundIndicator.classList.add('hidden');
+      setState('landing');
+      displayHighScore();
+    }
+
+    function showGameArea() {
+      landing.classList.add('hidden');
+      gameArea.classList.remove('hidden');
+      results.classList.remove('visible');
+      penalty.classList.remove('visible');
+      roundIndicator.classList.remove('hidden');
+      updateRoundIndicator();
+    }
+
+    function updateRoundIndicator() {
+      roundIndicator.textContent = `Round ${currentRound + 1} of ${TOTAL_ROUNDS}`;
+    }
+
+    function showPenalty() {
+      gameArea.classList.add('hidden');
+      penalty.classList.add('visible');
+      waitCatcher.classList.remove('active');
+      target.classList.remove('visible');
+      setState('tooEarly');
+    }
+
+    function showResults() {
+      gameArea.classList.add('hidden');
+      penalty.classList.remove('visible');
+      waitCatcher.classList.remove('active');
+      results.classList.add('visible');
+      setState('finished');
+      renderResults();
+    }
+
+    // ─── Round Lifecycle ──────────────────────────────────────────
+
+    /** Begin a new round attempt (waiting phase). */
+    function startRound() {
+      clearTimers();
+      unlockRound();
+      showGameArea();
+
+      target.classList.remove('visible');
+      roundFlash.classList.remove('show');
+      roundFlash.textContent = '';
+      status.textContent = 'Wait for the signal…';
+      setState('waiting');
+
+      // Activate full-screen catcher for false-start detection
+      waitCatcher.classList.add('active');
+
+      const delay = randomDelay();
+      delayTimerId = setTimeout(onSignalAppear, delay);
+    }
+
+    /** Delay elapsed — show target and start the reaction timer. */
+    function onSignalAppear() {
+      delayTimerId = null;
+
+      // Only proceed if we're still in waiting state (not invalidated)
+      if (currentState !== 'waiting') return;
+
+      waitCatcher.classList.remove('active');
+      signalTimestamp = now();
+      target.classList.add('visible');
+      status.textContent = 'Click now!';
+      setState('ready');
+    }
+
+    /** User reacted to the target — record time. */
+    function onValidReaction() {
+      if (roundLocked || currentState !== 'ready') return;
+      lockRound();
+
+      const reactionMs = now() - signalTimestamp;
+      roundTimes.push(reactionMs);
+      currentRound++;
+
+      target.classList.remove('visible');
+      setState('roundEnd');
+
+      // Brief flash showing this round's time
+      roundFlash.textContent = formatMs(reactionMs);
+      roundFlash.classList.add('show');
+      status.textContent = 'Nice!';
+
+      flashTimerId = setTimeout(() => {
+        flashTimerId = null;
+        roundFlash.classList.remove('show');
+
+        if (currentRound >= TOTAL_ROUNDS) {
+          showResults();
+        } else {
+          startRound();
+        }
+      }, ROUND_FLASH_MS);
+    }
+
+    /** User clicked before the signal — invalidate this round attempt. */
+    function onFalseStart() {
+      if (roundLocked || currentState !== 'waiting') return;
+      lockRound();
+
+      // Cancel the pending delay timer — round is invalidated
+      clearTimers();
+      waitCatcher.classList.remove('active');
+      showPenalty();
+    }
+
+    // ─── Results Rendering ──────────────────────────────────────
+    function renderResults() {
+      const sessionBest = Math.min(...roundTimes);
+      const average = roundTimes.reduce((a, b) => a + b, 0) / roundTimes.length;
+      const allTime = saveAllTimeBest(sessionBest);
+
+      // Build round list
+      roundsList.innerHTML = '';
+      roundTimes.forEach((time, i) => {
+        const li = document.createElement('li');
+        if (time === sessionBest) li.classList.add('best-round');
+        li.innerHTML = `<span>Round ${i + 1}</span><span>${formatMs(time)}</span>`;
+        roundsList.appendChild(li);
+      });
+
+      avgTimeEl.textContent = formatMs(average);
+      sessionBestEl.textContent = formatMs(sessionBest);
+      allTimeBestEl.textContent = formatMs(allTime);
+    }
+
+    // ─── Session Reset ────────────────────────────────────────────
+    function resetSession() {
+      clearTimers();
+      unlockRound();
+      currentRound = 0;
+      roundTimes = [];
+      signalTimestamp = 0;
+      showLanding();
+    }
+
+    function startGame() {
+      currentRound = 0;
+      roundTimes = [];
+      startRound();
+    }
+
+    // ─── Input Handling ─────────────────────────────────────────
+    // Use pointerdown for minimal mobile tap latency (fires before click)
+    function onPointerDown(e) {
+      // Prevent duplicate handling from touch + mouse on same interaction
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      switch (currentState) {
+        case 'waiting':
+          // Any screen tap during waiting = false start
+          onFalseStart();
+          break;
+        case 'ready':
+          // Only count clicks on the target itself
+          if (target.contains(e.target)) {
+            onValidReaction();
+          }
+          break;
+      }
+    }
+
+    // Prevent ghost clicks and double-tap zoom side effects
+    function preventDefaultTouch(e) {
+      if (currentState === 'waiting' || currentState === 'ready') {
+        e.preventDefault();
+      }
+    }
+
+    // Attach listeners
+    waitCatcher.addEventListener('pointerdown', onPointerDown, { passive: false });
+    target.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); // target handles its own ready-state click
+      if (currentState === 'ready') onValidReaction();
+    }, { passive: true });
+
+    // Also catch pointerdown on game area during waiting (backup for wait-catcher)
+    gameArea.addEventListener('pointerdown', (e) => {
+      if (currentState === 'waiting') onFalseStart();
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (currentState === 'waiting' || currentState === 'ready') e.preventDefault();
+    }, { passive: false });
+
+    startBtn.addEventListener('click', startGame);
+    retryBtn.addEventListener('click', () => {
+      unlockRound();
+      startRound(); // same round number — false start doesn't advance
+    });
+    playAgainBtn.addEventListener('click', () => {
+      resetSession();
+      startGame();
+    });
+
+    // Block context menu on game elements during play
+    [waitCatcher, target, gameArea].forEach((el) => {
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+    });
+
+    // ─── Init ───────────────────────────────────────────────────
+    displayHighScore();
+  </script>
+</body>
+</html>
